@@ -1,0 +1,287 @@
+
+rootProject.name = 'EspadaBarion'
+
+
+plugins {
+    id 'java'
+}
+
+group = 'me.carlos'
+version = '1.0.0'
+
+repositories {
+    maven {
+        name = 'papermc'
+        url = 'https://repo.papermc.io/repository/maven-public/'
+    }
+}
+
+dependencies {
+    compileOnly 'io.papermc.paper:paper-api:26.3.build.+'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+tasks.jar {
+    archiveBaseName = 'EspadaBarion'
+}
+
+
+name: EspadaBarion
+version: 1.0.0
+main: me.carlos.barion.EspadaBarion
+api-version: '26.3'
+author: Carlos
+description: Adiciona a Espada Barion ao servidor.
+
+commands:
+  barionsword:
+    description: Entrega a Espada Barion a um jogador.
+    usage: /barionsword <player> <quantidade>
+    permission: barionsword.give
+
+permissions:
+  barionsword.give:
+    description: Permite entregar Espadas Barion.
+    default: op
+
+
+package me.carlos.barion;
+
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+
+public final class EspadaBarion extends JavaPlugin implements Listener {
+
+    private NamespacedKey barionKey;
+
+    @Override
+    public void onEnable() {
+
+        barionKey = new NamespacedKey(this, "barion_sword");
+
+        getServer().getPluginManager().registerEvents(this, this);
+
+        BarionCommand command = new BarionCommand(this);
+
+        getCommand("barionsword").setExecutor(command);
+        getCommand("barionsword").setTabCompleter(command);
+
+        getLogger().info("Espada Barion ativada!");
+    }
+
+    @Override
+    public void onDisable() {
+        getLogger().info("Espada Barion desativada!");
+    }
+
+    // Criação da Espada Barion
+    public ItemStack createBarionSword() {
+
+        ItemStack sword = new ItemStack(Material.COPPER_SWORD);
+
+        ItemMeta meta = sword.getItemMeta();
+
+        meta.displayName(
+            Component.text("Espada Barion", NamedTextColor.GOLD)
+        );
+
+        // Impede que a espada perca durabilidade
+        meta.setUnbreakable(true);
+
+        // Identificação exclusiva
+        meta.getPersistentDataContainer().set(
+            barionKey,
+            PersistentDataType.BYTE,
+            (byte) 1
+        );
+
+        sword.setItemMeta(meta);
+
+        return sword;
+    }
+
+    // Verifica se o item é realmente a Espada Barion
+    public boolean isBarionSword(ItemStack item) {
+
+        if (item == null || item.getType() != Material.COPPER_SWORD) {
+            return false;
+        }
+
+        if (!item.hasItemMeta()) {
+            return false;
+        }
+
+        Byte identification = item.getItemMeta()
+            .getPersistentDataContainer()
+            .get(barionKey, PersistentDataType.BYTE);
+
+        return Byte.valueOf((byte) 1).equals(identification);
+    }
+
+    // Habilidade: remove os efeitos do jogador atingido
+    @EventHandler(
+        priority = EventPriority.HIGHEST,
+        ignoreCancelled = true
+    )
+    public void onPlayerHit(EntityDamageByEntityEvent event) {
+
+        // Somente jogadores podem ativar a habilidade
+        if (!(event.getDamager() instanceof Player attacker)) {
+            return;
+        }
+
+        // O alvo também precisa ser um jogador
+        if (!(event.getEntity() instanceof Player target)) {
+            return;
+        }
+
+        // Impede que o jogador afete a si mesmo
+        if (attacker.getUniqueId().equals(target.getUniqueId())) {
+            return;
+        }
+
+        // Verifica a espada na mão principal
+        ItemStack weapon = attacker.getInventory().getItemInMainHand();
+
+        if (!isBarionSword(weapon)) {
+            return;
+        }
+
+        // Remove todos os efeitos ativos exclusivamente do alvo
+        target.clearActivePotionEffects();
+
+    }
+}
+
+
+package me.carlos.barion;
+
+import org.bukkit.Bukkit;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Player;
+
+import java.util.List;
+
+public class BarionCommand implements CommandExecutor, TabCompleter {
+
+    private final EspadaBarion plugin;
+
+    public BarionCommand(EspadaBarion plugin) {
+        this.plugin = plugin;
+    }
+
+    @Override
+    public boolean onCommand(
+        CommandSender sender,
+        Command command,
+        String label,
+        String[] args
+    ) {
+
+        if (!sender.hasPermission("barionsword.give")) {
+            sender.sendMessage("§cVocê não tem permissão!");
+            return true;
+        }
+
+        if (args.length != 2) {
+            sender.sendMessage("§cUse: /barionsword <player> <quantidade>");
+            return true;
+        }
+
+        Player target = Bukkit.getPlayerExact(args[0]);
+
+        if (target == null) {
+            sender.sendMessage("§cJogador não encontrado ou offline!");
+            return true;
+        }
+
+        int amount;
+
+        try {
+            amount = Integer.parseInt(args[1]);
+        } catch (NumberFormatException exception) {
+            sender.sendMessage("§cDigite uma quantidade válida!");
+            return true;
+        }
+
+        if (amount < 1 || amount > 64) {
+            sender.sendMessage("§cA quantidade deve ser entre 1 e 64!");
+            return true;
+        }
+
+        for (int i = 0; i < amount; i++) {
+
+            var leftovers = target.getInventory().addItem(
+                plugin.createBarionSword()
+            );
+
+            // Entrega os itens restantes caso o inventário esteja cheio
+            leftovers.values().forEach(item ->
+                target.getWorld().dropItemNaturally(
+                    target.getLocation(),
+                    item
+                )
+            );
+        }
+
+        sender.sendMessage(
+            "§aVocê entregou §6" + amount +
+            " Espada(s) Barion §apara §e" + target.getName() + "§a!"
+        );
+
+        target.sendMessage(
+            "§6Você recebeu " + amount + " Espada(s) Barion!"
+        );
+
+        return true;
+    }
+
+    @Override
+    public List<String> onTabComplete(
+        CommandSender sender,
+        Command command,
+        String alias,
+        String[] args
+    ) {
+
+        if (args.length == 1) {
+            return Bukkit.getOnlinePlayers()
+                .stream()
+                .map(Player::getName)
+                .filter(name -> name.toLowerCase()
+                    .startsWith(args[0].toLowerCase()))
+                .toList();
+        }
+
+        if (args.length == 2) {
+            return List.of("1", "2", "4", "8", "16", "32", "64");
+        }
+
+        return List.of();
+    }
+}
